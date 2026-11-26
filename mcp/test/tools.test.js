@@ -593,6 +593,38 @@ describe('get_workout', () => {
     expect(failed.failure).toBe(true)
   })
 
+  test('returns the workout note and each exercise note, trimmed, and nothing when blank', () => {
+    S.workouts = [{
+      id: 'synth-n', d: '2026-07-25', start: 0, end: 1800000, routineId: 'x', name: 'Synth',
+      bw: 78, vol: 0, prs: [], note: '  Other gym today. ',
+      entries: [
+        { id: 'squat', target: { mode: 'reps' }, note: 'Swapped for the plate-loaded row', sets: [{ w: 60, r: 5, done: true }] },
+        { id: 'squat', target: { mode: 'reps' }, note: '   ', sets: [{ w: 60, r: 5, done: true }] },
+        { id: 'squat', target: { mode: 'reps' }, sets: [{ w: 60, r: 5, done: true }] }
+      ]
+    }]
+    const w = call('get_workout', { workout_id: 'synth-n' })
+    expect(w.note).toBe('Other gym today.')
+    expect(w.entries[0].note).toBe('Swapped for the plate-loaded row')
+    expect('note' in w.entries[1]).toBe(false)
+    expect('note' in w.entries[2]).toBe(false)
+  })
+
+  test('counts attached photos and videos without naming them, and leaves the key out at zero', () => {
+    const ref = c => ({ kind: 'image', hash: c.repeat(64), mime: 'image/webp', size: 1000, width: 1205, height: 1600, at: 1 })
+    S.workouts = [{
+      id: 'synth-m', d: '2026-07-25', start: 0, end: 1800000, routineId: 'x', name: 'Synth',
+      bw: 78, vol: 0, prs: [], entries: [],
+      // Two valid photos and one broken ref, which the app would not show either.
+      media: [ref('a'), ref('b'), { kind: 'image', hash: 'nope', mime: 'image/webp' }]
+    }]
+    const w = call('get_workout', { workout_id: 'synth-m' })
+    expect(w.attached_media).toBe(2)
+    expect(JSON.stringify(w)).not.toContain('a'.repeat(64))
+    S.workouts[0].media = []
+    expect('attached_media' in call('get_workout', { workout_id: 'synth-m' })).toBe(false)
+  })
+
   test('infers cardio mode from the exercise id when the target has no mode key', () => {
     // Reproduces the review bug: the sheet saves a cardio target as {sets, min, speed} with
     // no mode and no id. modeOf must fall through to isCardio(id), which needs the id on the

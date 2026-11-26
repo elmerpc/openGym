@@ -24,6 +24,7 @@ import { buildSessionEntries, startsFromLast } from '../../frontend/src/lib/sess
 import { programmesOf, programmeStatus, programmeRoutineIds } from '../../frontend/src/lib/programmes.js'
 import { readingsOf, dailyModeOf } from '../../frontend/src/lib/weigh-ins.js'
 import { setVideosOf, setVideoCount } from '../../frontend/src/lib/set-videos.js'
+import { workoutMediaOf } from '../../frontend/src/lib/media-refs.js'
 
 /* ---------- helpers ---------- */
 
@@ -86,11 +87,15 @@ export function entryView(e, S, speedUnit = speedUnitOf(S)) {
       // The set's colour tag (set menu → Colour tag), the lifter's own code: "red", "blue", …
       ...(setTagCell(s) ? { color_tag: setTagCell(s) } : {})
     })),
+    // The exercise's own note (exercise menu → Note in the app): a machine swapped for another,
+    // the effort it took. Often the one thing that says the logged exercise is not what was done.
+    ...(noteText(e.note) ? { note: noteText(e.note) } : {}),
     // How many of its sets have a form video (frontend lib/set-videos.js) — the count only. The
     // videos themselves, their files and their refs never reach a client of this server.
     ...(formVideos(e) ? { form_videos: formVideos(e) } : {})
   }
 }
+const noteText = n => (typeof n === 'string' ? n.trim() : '')
 const formVideos = e => (Array.isArray(e?.sets) ? e.sets.reduce((n, s) => n + setVideosOf(s).length, 0) : 0)
 
 // Best estimate per exercise, mirroring the UI's PR table: every eligible set across history, biggest wins.
@@ -336,7 +341,7 @@ const gymOf = w => (w && w.gym && typeof w.gym === 'object' && String(w.gym.name
 /** get_workout — full entry/set breakdown for one date. */
 export const getWorkout = {
   name: 'get_workout',
-  description: 'Get the full breakdown of one workout: every exercise, its mode (reps/time/cardio), the target, and per-set labels (e.g. "5 @ 60 kg", "1:30 · 20 kg"), and form_videos: how many sets the user filmed (a count only; the videos are never shared). Identify it by workout_id (from list_workouts) or by date. Use list_workouts first if you don\'t know either.',
+  description: 'Get the full breakdown of one workout: every exercise, its mode (reps/time/cardio), the target, and per-set labels (e.g. "5 @ 60 kg", "1:30 · 20 kg"), the notes the user wrote on the workout and on each exercise (a machine swap, how hard it was), form_videos: how many sets the user filmed (a count only; the videos are never shared), and attached_media: how many photos and videos are attached to the workout (a count only; the files are never shared). Identify it by workout_id (from list_workouts) or by date. Use list_workouts first if you don\'t know either.',
   schema: {
     date: isoDate().optional().describe('The workout date as YYYY-MM-DD. If two sessions share that date, the answer lists them instead and asks for a workout_id.'),
     workout_id: z.string().min(1).optional().describe('The id from list_workouts. Preferred: it names one session even on a day with two.')
@@ -388,9 +393,13 @@ export const getWorkout = {
         const ex = exerciseOf(id, S)
         return ex.missing ? id : ex.n
       }),
+      ...(noteText(w.note) ? { note: noteText(w.note) } : {}),
       entries: (w.entries || []).map(e => entryView(e, S)),
       // The number of sets filmed that day (form videos), nothing about the videos themselves.
-      ...(setVideoCount(w) ? { form_videos: setVideoCount(w) } : {})
+      ...(setVideoCount(w) ? { form_videos: setVideoCount(w) } : {}),
+      // How many photos and videos are attached to the workout: the count only, the same line
+      // form_videos draws. Enough to know there is something to ask the user about.
+      ...(workoutMediaOf(w).length ? { attached_media: workoutMediaOf(w).length } : {})
     }
   }
 }
